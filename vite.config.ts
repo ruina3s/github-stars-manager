@@ -66,6 +66,21 @@ function localApi(env: Record<string, string>): Plugin {
           console.warn('[local-data-api] 快照初始化失败：', String(e))
         }
       }
+      // 离线图片回填：本地已有缩略图但 image 字段为空（例如同步脚本刚生成过数据）时补齐，不联网
+      try {
+        const cur = JSON.parse(fs.readFileSync(dataFile, 'utf8'))
+        let fixed = 0
+        for (const r of cur.repos) {
+          if (!r.image && fs.existsSync(path.join(root, 'assets', 'thumbs', `${r.id}.jpg`))) {
+            r.image = `/thumbs/${r.id}.jpg`
+            fixed += 1
+          }
+        }
+        if (fixed) {
+          fs.writeFileSync(dataFile, `${JSON.stringify(cur, null, 2)}\n`, 'utf8')
+          console.log(`[local-data-api] 已离线回填 ${fixed} 条图片路径`)
+        }
+      } catch { /* 数据文件不存在或格式异常时交给后续接口处理 */ }
       server.middlewares.use(async (req, res, next) => {
         const url = (req.url || '').split('?')[0]
 

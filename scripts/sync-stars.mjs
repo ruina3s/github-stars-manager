@@ -157,6 +157,17 @@ async function main() {
     data.meta.last_sync = new Date().toISOString()
     data.meta.total = data.repos.length
 
+    // 离线回填：本地已有缩略图就补上 image，避免同步后卡片退回首字母色块
+    const thumbs = path.join(ROOT, 'assets', 'thumbs')
+    let filled = 0
+    for (const r of data.repos) {
+      if (!r.image && fs.existsSync(path.join(thumbs, `${r.id}.jpg`))) {
+        r.image = `/thumbs/${r.id}.jpg`
+        filled += 1
+      }
+    }
+    if (filled) console.log(`  离线回填 ${filled} 条已有缩略图`)
+
     if (fs.existsSync(DATA_FILE)) fs.copyFileSync(DATA_FILE, `${DATA_FILE}.bak`)
     fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true })
     fs.writeFileSync(DATA_FILE, `${JSON.stringify(data, null, 2)}\n`, 'utf8')

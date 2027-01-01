@@ -5,6 +5,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
+import { execFileSync } from 'node:child_process'
 
 const ROOT = process.cwd()
 const DATA_FILE = path.join(ROOT, 'data', 'repos.json')
@@ -17,15 +18,42 @@ function ogUrl(repo) {
   return `https://opengraph.githubassets.com/${repo.id}/${repo.full_name}`
 }
 
+function curlBin() {
+  if (process.platform !== 'win32') return 'curl'
+  const p = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'curl.exe')
+  return fs.existsSync(p) ? p : 'curl.exe'
+}
+
+/** Node 内置 CA 不认本机 MITM 根证书时，降级到用系统证书库的 curl */
+function curlDownload(url, dest) {
+  try {
+    execFileSync(curlBin(), [
+      '-sS', '-L', '--max-time', '20',
+      '-H', 'User-Agent: github-stars-manager',
+      '-o', dest, url,
+    ], { windowsHide: true })
+  } catch (e) {
+    throw new Error(`curl 失败：${String(e.stderr || e.message || '').trim().slice(0, 200)}`)
+  }
+}
+
 async function download(url, dest) {
-  const res = await fetch(url, {
-    signal: AbortSignal.timeout(20000),
-    headers: { 'User-Agent': 'github-stars-manager' },
-  })
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  const buf = Buffer.from(await res.arrayBuffer())
-  if (buf.length < 500) throw new Error('图片过小，疑似占位响应')
-  fs.writeFileSync(dest, buf)
+  try {
+    const res = await fetch(url, {
+      signal: AbortSignal.timeout(20000),
+      headers: { 'User-Agent': 'github-stars-manager' },
+    })
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    const buf = Buffer.from(await res.arrayBuffer())
+    if (buf.length < 500) throw new Error('图片过小，疑似占位响应')
+    fs.writeFileSync(dest, buf)
+  } catch (e) {
+    curlDownload(url, dest)
+    if (fs.statSync(dest).size < 500) {
+      fs.rmSync(dest, { force: true })
+      throw new Error('图片过小，疑似占位响应')
+    }
+  }
 }
 
 async function main() {
@@ -33,7 +61,17 @@ async function main() {
   const data = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'))
   fs.mkdirSync(THUMBS, { recursive: true })
 
-  const targets = data.repos.filter((r) => !r.image || !fs.existsSync(path.join(THUMBS, `${r.id}.jpg`)))
+  // 先离线回填：本地已有缩略图就补 image，避免重复下载、也避免证书问题把已有图冲掉
+  let filled = 0
+  for (const r of data.repos) {
+    if (!r.image && fs.existsSync(path.join(THUMBS, `${r.id}.jpg`))) {
+      r.image = `/thumbs/${r.id}.jpg`
+      filled += 1
+    }
+  }
+  if (filled) console.log(`离线回填 ${filled} 条已有缩略图`)
+
+  const targets = data.repos.filter((r) => !fs.existsSync(path.join(THUMBS, `${r.id}.jpg`)))
   const queue = targets.slice(0, LIMIT)
   console.log(`待缓存 ${queue.length} 张（共 ${targets.length} 张缺失），并发 ${CONCURRENCY}`)
   if (USE_CUSTOM_OG) console.log('检测到 GITHUB_TOKEN：第 1 级自定义社交预览图可在后续版本启用')

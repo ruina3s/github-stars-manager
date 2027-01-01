@@ -1,4 +1,4 @@
-# GitHub 收藏项目分类管理 —— 项目计划书 v0.8
+# GitHub 收藏项目分类管理 —— 项目计划书 v0.9
 
 
 > 状态：**待你确认后开工**。本文档只做方案分析与设计，不写实现代码。  
@@ -9,7 +9,8 @@
 > v0.5 变更：视觉风格改为 **GitHub 官方 Primer 风格**，并新增顶栏浅色/深色切换按钮；4.2 节重写，验收点 11 同步更新。  
 > v0.6 变更：修复详情抽屉被遮罩盖住的层级错误，新增两层缓存与乐观更新以消除按钮延迟；见 4.3 节，验收点增至 12 条。  
 > v0.7 变更：**已首次上传到公共仓库** `ruina3s/github-stars-manager`，提交 `64a6c45`；远程文件树核对无私有文件泄漏；第 8 节改为上线状态与剩余待办。  
-> v0.8 变更：修复 clone 后首次运行「同步失败: fetch failed」——Node 内置 CA 不认本机 MITM 根证书；同步脚本降级系统 curl，dev server 从脱敏快照引导本地数据；新增 4.4 节。
+> v0.8 变更：修复 clone 后首次运行「同步失败: fetch failed」——Node 内置 CA 不认本机 MITM 根证书；同步脚本降级系统 curl，dev server 从脱敏快照引导本地数据；新增 4.4 节。  
+> v0.9 变更：修复卡片图退回首字母色块（`image` 字段被同步脚本写成空）；三处离线回填防护 + 缓存脚本下载降级 curl；见 4.4 节。
 
 ---
 
@@ -339,9 +340,10 @@ PAT 的硬规则：官方文档写明，若敏感数据是 token 一类凭据，
 - `sync-stars.mjs` 加双通道：`get()` 先试 Node fetch，失败自动降级系统 `curl.exe`（Windows 取 `%SystemRoot%\System32\curl.exe`），用 `-i` 分离 header/body，Link 头分页照旧
 - 错误信息带上 `e.cause.code`，toast 不再只显示含糊的 "fetch failed"
 - **不采用** `NODE_TLS_REJECT_UNAUTHORIZED=0`：等于关掉证书校验，curl 官方明确强烈建议别这么做。用系统证书库才是正解
+- **卡片图片字段（v0.9）**：`sync-stars.mjs` 的 `toRepo()` 固定 `image: ''`，一旦由它新建 `data/repos.json`，315 条图片字段全空，卡片退回首字母色块（截图里 `tonhowtf/omniget` 显示 "OM"）。脱敏快照与 `assets/thumbs/` 里其实都有 `/thumbs/<id>.jpg`。三处离线回填（零网络请求、幂等）：`configureServer` 启动前、`sync-stars.mjs` 写盘前、`cache-images.mjs` 下载前；`cache-images.mjs` 的 `download()` 也加 curl 降级，且 targets 改为只挑真正缺文件的项，不再因 `image` 为空就重下 315 张
 
-实测：去掉代理与 CA bundle 的干净环境下跑脚本，4 页各降级到 curl、拉到 315 条；临时移走 `data/repos.json` 后新建 dev server，`/api/data` 直接返回 315 条；端到端 `POST /api/sync` 返回 `ok: true`。
-信息源：<https://nodejs.org/api/cli.html#node_extra_ca_certsfile> 、<https://curl.se/docs/sslcerts.html>
+实测：去掉代理与 CA bundle 的干净环境下跑脚本，4 页各降级到 curl、拉到 315 条；临时移走 `data/repos.json` 后新建 dev server，`/api/data` 直接返回 315 条；端到端 `POST /api/sync` 返回 `ok: true`。v0.9 追加实测：把 315 条 `image` 全清空后启动 dev server，自动回填 315/315；干净环境再跑同步与 `cache-images`，`image` 保持 315/315、缓存脚本显示「待缓存 0 张」；无头浏览器截图确认卡片恢复为 OG 卡。
+信息源：<https://nodejs.org/api/cli.html#node_extra_ca_certsfile> 、<https://curl.se/docs/sslcerts.html> 、<https://vite.dev/guide/assets.html#the-public-directory>
 
 ---
 
@@ -463,4 +465,5 @@ github-stars-manager/
 - Fine-grained PAT 管理（最小仓库范围与最小权限）：<https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens>
 - Node CLI 的 `NODE_EXTRA_CA_CERTS`（用额外证书扩展内置 CA）：<https://nodejs.org/api/cli.html#node_extra_ca_certsfile>
 - curl TLS 证书校验（Windows 走 Schannel 系统原生 CA store、默认校验、勿用 `-k`）：<https://curl.se/docs/sslcerts.html>
+- Vite `public` 目录（dev 时以根路径 `/` 提供、构建原样复制到 dist）：<https://vite.dev/guide/assets.html#the-public-directory>
 - WorkBuddy 本地文件操作与代码开发能力：<https://www.workbuddy.cn/docs/workbuddy/Overview>
