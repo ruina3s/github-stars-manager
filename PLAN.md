@@ -1,4 +1,4 @@
-# GitHub 收藏项目分类管理 —— 项目计划书 v0.6
+# GitHub 收藏项目分类管理 —— 项目计划书 v0.7
 
 
 > 状态：**待你确认后开工**。本文档只做方案分析与设计，不写实现代码。  
@@ -7,7 +7,8 @@
 > v0.3 变更：第 8 节 6 项决策已确认；新增 2.7 节「公共 GitHub 仓库托管与数据分层的保密性设计」。  
 > v0.4 变更：实测确认**不需要 PAT**，公开端点即可拉全部 star 与 `starred_at`；账号 `ruina3s`、共 315 条。见 2.1.1 节，第 8 节待补项同步更正。  
 > v0.5 变更：视觉风格改为 **GitHub 官方 Primer 风格**，并新增顶栏浅色/深色切换按钮；4.2 节重写，验收点 11 同步更新。  
-> v0.6 变更：修复详情抽屉被遮罩盖住的层级错误，新增两层缓存与乐观更新以消除按钮延迟；见 4.3 节，验收点增至 12 条。
+> v0.6 变更：修复详情抽屉被遮罩盖住的层级错误，新增两层缓存与乐观更新以消除按钮延迟；见 4.3 节，验收点增至 12 条。  
+> v0.7 变更：**已首次上传到公共仓库** `ruina3s/github-stars-manager`，提交 `64a6c45`；远程文件树核对无私有文件泄漏；第 8 节改为上线状态与剩余待办。
 
 ---
 
@@ -401,9 +402,24 @@ github-stars-manager/
 
 **新增约束说清楚**：第 4 项「应用内一键生成」和「纯本地零后端」有冲突，别装作没矛盾。默认走**本地脚本调 LLM API、Key 放 `.env.local`**（界面上的按钮调本地开发服务的一个接口），Key 不进前端产物、不进仓库；若改走云端免密钥调用，等于引入云依赖，届时再单独确认。
 
-**开工前还差两样**（原三样里的 PAT + 用户名已由实测解决）：
-1. 公共仓库名 / 仓库地址（已建好就给我，没建我先按 `github-stars-manager` 命名）
-2. 应用内 AI 描述的通道确认：默认「本地脚本 + 自己的 Key」，要换就现在说
+### 8.1 上线记录（v0.7，2027-01-01）
+
+**结论：已上传完成，代码与脱敏产物都在远程 `main` 分支上；认证走 GCM 弹窗 OAuth，token 未落任何文件。**
+
+| 项 | 实测结果 |
+| --- | --- |
+| 远程 | `https://github.com/ruina3s/github-stars-manager`，Public，默认分支 `main`，此前为空仓库 |
+| 首次提交 | `64a6c45`，661 个文件（315 张源图 + 315 张 Pages 图 + 31 个代码/文档/数据文件） |
+| 认证 | 全局 `http.sslverify=false` 触发 GCM 的 TLS 警告；桌面弹出 "Connect to GitHub" 完成 OAuth，凭据进 Windows 凭据管理器。已在项目内 `git config --local http.sslVerify true` 覆盖并实测 `git ls-remote` 正常 |
+| 保密核对 | 远程文件树 671 条目，`truncated: false`；`.env.local`、`data/private.local.json`、`data/repos.json`、`*.bak` 均不存在；`docs/data/repos.json` 为脱敏快照，`docs/.nojekyll` 存在 |
+| Pages | `GET /repos/.../pages` 返回 **404（未启用）**，需手动开启 |
+
+**剩余待办**
+1. **开 Pages**：仓库 Settings → Pages → Deploy from a branch → `main` / `docs` → Save，地址 `https://ruina3s.github.io/github-stars-manager/`。Pages 是静态只读快照，编辑与批量改分类仍在本地 `npm run dev`
+2. 建议开启仓库 **Secret scanning + Push protection**（见 2.7 节）
+3. 应用内 AI 描述通道确认：默认「本地脚本 + 自己的 Key」，要换就现在说
+
+**日常发布流程**：本地改完分类/描述 → `npm run build && npm run build-public` → `git add docs && git commit && git push` → Pages 自动更新。
 
 ---
 
@@ -424,4 +440,6 @@ github-stars-manager/
 - CSS 堆叠上下文与 z-index 覆盖顺序：<https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Positioned_layout/Stacking_context>
 - GitHub Pages 可用范围（Free 仅公共仓库、站点默认公开、私密发布需 Enterprise Cloud）：<https://docs.github.com/en/enterprise-cloud@latest/pages/getting-started-with-github-pages/creating-a-github-pages-site> 、<https://docs.github.com/zh/enterprise-cloud@latest/pages/getting-started-with-github-pages/about-privately-published-github-pages-sites>
 - 仓库敏感数据处置（token 先撤销/轮换、历史重写的副作用）：<https://docs.github.com/zh/enterprise-server@3.23/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository>
+- Git 凭据缓存（认证成功后凭据存 Windows 凭据管理器）：<https://docs.github.com/zh/enterprise-server@3.10/get-started/getting-started-with-git/caching-your-github-credentials-in-git>
+- Fine-grained PAT 管理（最小仓库范围与最小权限）：<https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens>
 - WorkBuddy 本地文件操作与代码开发能力：<https://www.workbuddy.cn/docs/workbuddy/Overview>
