@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.env.local
+.env
+data/repos.json
+data/private.local.json
+*.bak
+assets/thumbs/private/
+*.log
+.DS_Store
