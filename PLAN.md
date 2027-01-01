@@ -1,4 +1,4 @@
-# GitHub 收藏项目分类管理 —— 项目计划书 v0.7
+# GitHub 收藏项目分类管理 —— 项目计划书 v0.8
 
 
 > 状态：**待你确认后开工**。本文档只做方案分析与设计，不写实现代码。  
@@ -8,7 +8,8 @@
 > v0.4 变更：实测确认**不需要 PAT**，公开端点即可拉全部 star 与 `starred_at`；账号 `ruina3s`、共 315 条。见 2.1.1 节，第 8 节待补项同步更正。  
 > v0.5 变更：视觉风格改为 **GitHub 官方 Primer 风格**，并新增顶栏浅色/深色切换按钮；4.2 节重写，验收点 11 同步更新。  
 > v0.6 变更：修复详情抽屉被遮罩盖住的层级错误，新增两层缓存与乐观更新以消除按钮延迟；见 4.3 节，验收点增至 12 条。  
-> v0.7 变更：**已首次上传到公共仓库** `ruina3s/github-stars-manager`，提交 `64a6c45`；远程文件树核对无私有文件泄漏；第 8 节改为上线状态与剩余待办。
+> v0.7 变更：**已首次上传到公共仓库** `ruina3s/github-stars-manager`，提交 `64a6c45`；远程文件树核对无私有文件泄漏；第 8 节改为上线状态与剩余待办。  
+> v0.8 变更：修复 clone 后首次运行「同步失败: fetch failed」——Node 内置 CA 不认本机 MITM 根证书；同步脚本降级系统 curl，dev server 从脱敏快照引导本地数据；新增 4.4 节。
 
 ---
 
@@ -324,6 +325,24 @@ PAT 的硬规则：官方文档写明，若敏感数据是 token 一类凭据，
 实测：缓存命中后重载只发 `/api/version`，无 `/api/data`；抽屉 `z-index:70`、命中测试落在抽屉内容上、输入框可 focus。
 信息源：<https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Caching> 、<https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Positioned_layout/Stacking_context>
 
+### 4.4 首次运行与网络兼容（v0.8 新增，必做）
+
+**结论：clone 后首次打开不该是空界面；同步按钮也不能因为本机 TLS 中间证书而挂掉。**
+
+问题复现（另一台目录 `F:\workspace\git_code\github-stars-manager` clone 后首次运行，点同步 toast 显示「同步失败: fetch failed」）：
+1. `data/repos.json` 被 gitignore，clone 后不存在 → `/api/data` 返回 null → 界面空白，只能点「同步」
+2. 点同步触发 `scripts/sync-stars.mjs`，Node 内置 fetch 抛 `TypeError: fetch failed`，底层 cause 是 **`UNABLE_TO_GET_ISSUER_CERT_LOCALLY`**。本机 HTTPS 走本地 MITM 代理，其根 CA 只装在 Windows 系统证书库；Node 用自带的 CA bundle，不认这张根证书，证书链校验就失败。curl 在 Windows 上走 Schannel / 系统原生 CA store，所以同一网络下能通
+3. 这也解释了「为什么只有双击 start.bat 时出错」：那样启动的进程继承用户级环境变量，没有 `NODE_EXTRA_CA_CERTS`；而带代理与 CA bundle 的开发会话里跑脚本一直成功
+
+修复：
+- `vite.config.ts` 的 `configureServer` 在 `data/repos.json` 缺失时，从 `docs/data/repos.json`（脱敏快照）引导一份本地数据，并补全私有字段为空。clone 后首次启动直接有 315 条，不必先同步
+- `sync-stars.mjs` 加双通道：`get()` 先试 Node fetch，失败自动降级系统 `curl.exe`（Windows 取 `%SystemRoot%\System32\curl.exe`），用 `-i` 分离 header/body，Link 头分页照旧
+- 错误信息带上 `e.cause.code`，toast 不再只显示含糊的 "fetch failed"
+- **不采用** `NODE_TLS_REJECT_UNAUTHORIZED=0`：等于关掉证书校验，curl 官方明确强烈建议别这么做。用系统证书库才是正解
+
+实测：去掉代理与 CA bundle 的干净环境下跑脚本，4 页各降级到 curl、拉到 315 条；临时移走 `data/repos.json` 后新建 dev server，`/api/data` 直接返回 315 条；端到端 `POST /api/sync` 返回 `ok: true`。
+信息源：<https://nodejs.org/api/cli.html#node_extra_ca_certsfile> 、<https://curl.se/docs/sslcerts.html>
+
 ---
 
 ## 5. 目录结构（预计）
@@ -442,4 +461,6 @@ github-stars-manager/
 - 仓库敏感数据处置（token 先撤销/轮换、历史重写的副作用）：<https://docs.github.com/zh/enterprise-server@3.23/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository>
 - Git 凭据缓存（认证成功后凭据存 Windows 凭据管理器）：<https://docs.github.com/zh/enterprise-server@3.10/get-started/getting-started-with-git/caching-your-github-credentials-in-git>
 - Fine-grained PAT 管理（最小仓库范围与最小权限）：<https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens>
+- Node CLI 的 `NODE_EXTRA_CA_CERTS`（用额外证书扩展内置 CA）：<https://nodejs.org/api/cli.html#node_extra_ca_certsfile>
+- curl TLS 证书校验（Windows 走 Schannel 系统原生 CA store、默认校验、勿用 `-k`）：<https://curl.se/docs/sslcerts.html>
 - WorkBuddy 本地文件操作与代码开发能力：<https://www.workbuddy.cn/docs/workbuddy/Overview>

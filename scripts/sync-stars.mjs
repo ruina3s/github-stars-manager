@@ -2,9 +2,12 @@
  * 同步 GitHub 星标仓库到 data/repos.json
  * 公开端点 GET /users/{username}/starred + application/vnd.github.star+json，无需 PAT。
  * 白名单式字段刷新：绝不覆盖分类、描述、图片与手写内容。
+ * 网络通道：优先 Node fetch；失败（常见于本机 TLS 中间证书不被 Node 内置 CA 信任）
+ * 自动降级到系统 curl，curl 使用系统证书库，能过 MITM 代理。
  */
 import fs from 'node:fs'
 import path from 'node:path'
+import { execFileSync } from 'node:child_process'
 
 const ROOT = process.cwd()
 const USER = process.env.GITHUB_USER || 'ruina3s'
@@ -15,12 +18,59 @@ const HEADERS = {
   'User-Agent': 'github-stars-manager',
 }
 
+function curlBin() {
+  if (process.platform !== 'win32') return 'curl'
+  const p = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'curl.exe')
+  return fs.existsSync(p) ? p : 'curl.exe'
+}
+
+/** 用系统 curl 请求，返回形状对齐 fetch Response 的最小对象 */
+function curlGet(url) {
+  const args = ['-sS', '-i', '--max-time', '30']
+  for (const [k, v] of Object.entries(HEADERS)) args.push('-H', `${k}: ${v}`)
+  args.push(url)
+  let raw
+  try {
+    raw = execFileSync(curlBin(), args, {
+      encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, windowsHide: true,
+    })
+  } catch (e) {
+    throw new Error(`curl 请求失败：${String(e.stderr || e.message || '').trim().slice(0, 300)}`)
+  }
+  const sep = raw.lastIndexOf('\r\n\r\n')
+  if (sep < 0) throw new Error('curl 响应格式异常（找不到 header/body 分隔）')
+  const head = raw.slice(0, sep)
+  const body = raw.slice(sep + 4)
+  const status = Number((head.match(/HTTP\/[\d.]+\s+(\d{3})/) || [])[1] || 0)
+  const headers = {
+    get: (name) =>
+      (head.match(new RegExp(`^${name}:\\s*(.*)$`, 'im')) || [])[1]?.trim() || null,
+  }
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    headers,
+    text: () => body,
+    json: () => JSON.parse(body),
+  }
+}
+
+async function get(url) {
+  try {
+    return await fetch(url, { headers: HEADERS })
+  } catch (e) {
+    const reason = [e?.message, e?.cause?.code, e?.cause?.message].filter(Boolean).join(' / ')
+    console.error(`  Node fetch 失败（${reason}），降级到系统 curl`)
+    return curlGet(url)
+  }
+}
+
 async function fetchAll() {
   let url = `https://api.github.com/users/${USER}/starred?sort=created&direction=desc&per_page=100`
   const items = []
   let page = 0
   while (url) {
-    const res = await fetch(url, { headers: HEADERS })
+    const res = await get(url)
     if (!res.ok) {
       throw new Error(`GitHub API ${res.status}: ${(await res.text()).slice(0, 300)}`)
     }
@@ -118,6 +168,7 @@ async function main() {
 }
 
 main().catch((e) => {
-  console.error('同步失败：', e.message)
+  const reason = [e?.message, e?.cause?.code, e?.cause?.message].filter(Boolean).join(' / ')
+  console.error('同步失败：', reason)
   process.exit(1)
 })

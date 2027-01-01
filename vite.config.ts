@@ -47,6 +47,25 @@ function localApi(env: Record<string, string>): Plugin {
   return {
     name: 'local-data-api',
     configureServer(server) {
+      // clone 后首次启动：data/repos.json 被 gitignore，用 docs 里的脱敏快照引导一份本地数据
+      const dataFile = path.join(root, 'data', 'repos.json')
+      const seed = path.join(root, 'docs', 'data', 'repos.json')
+      if (!fs.existsSync(dataFile) && fs.existsSync(seed)) {
+        try {
+          const snap = JSON.parse(fs.readFileSync(seed, 'utf8'))
+          snap.repos = (snap.repos || []).map((r: any) => ({
+            ...r,
+            description_custom: r.description_custom || '',
+            image_override: r.image_override || '',
+            tags: r.tags || [],
+          }))
+          fs.mkdirSync(path.dirname(dataFile), { recursive: true })
+          fs.writeFileSync(dataFile, `${JSON.stringify(snap, null, 2)}\n`, 'utf8')
+          console.log(`[local-data-api] 已从脱敏快照初始化 data/repos.json（${snap.repos.length} 条）`)
+        } catch (e) {
+          console.warn('[local-data-api] 快照初始化失败：', String(e))
+        }
+      }
       server.middlewares.use(async (req, res, next) => {
         const url = (req.url || '').split('?')[0]
 
