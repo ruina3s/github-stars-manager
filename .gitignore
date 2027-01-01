@@ -5,6 +5,7 @@ dist/
 data/repos.json
 data/private.local.json
 *.bak
+.backup/
 assets/thumbs/private/
 *.log
 .DS_Store

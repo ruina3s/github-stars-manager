@@ -21,6 +21,63 @@ function localApi(env: Record<string, string>): Plugin {
     '/api/private': path.join(root, 'data', 'private.local.json'),
   }
 
+  // ---- 跨设备备份：写盘后静默 debounce 推到私有库，不阻塞界面 ----
+  const BACKUP_SCRIPT = path.join(root, 'scripts', 'backup.mjs')
+  const autoBackup = env.BACKUP_AUTO !== '0' && env.BACKUP_AUTO !== 'false'
+  const debounceMs = Math.max(2000, Number(env.BACKUP_DEBOUNCE_MS || 20000) || 20000)
+  let backupTimer: ReturnType<typeof setTimeout> | null = null
+  let backupRunning = false
+  let backupPending = false
+  let backupPendingAt: number | null = null
+
+  function runBackup(action: 'push' | 'pull', cb?: (r: { ok: boolean; output?: string; error?: string; queued?: boolean }) => void) {
+    if (backupRunning) {
+      backupPending = true
+      cb?.({ ok: true, queued: true })
+      return
+    }
+    backupRunning = true
+    execFile(
+      process.execPath, [BACKUP_SCRIPT, action],
+      { cwd: root, env: { ...process.env, ...env, GIT_TERMINAL_PROMPT: '0' } },
+      (err, stdout, stderr) => {
+        backupRunning = false
+        const output = `${stdout || ''}${stderr || ''}`.trim()
+        if (err) console.warn(`[backup] ${action} 失败：`, output.slice(-400))
+        else console.log(`[backup] ${action} 完成：`, output.split('\n').slice(-2).join(' | '))
+        cb?.(err ? { ok: false, error: output.slice(-400) || String(err) } : { ok: true, output })
+        if (backupPending) { backupPending = false; runBackup('push') }
+      },
+    )
+  }
+
+  function scheduleBackup() {
+    if (!autoBackup) return
+    if (backupTimer) clearTimeout(backupTimer)
+    backupPendingAt = Date.now() + debounceMs
+    if (env.BACKUP_DEBUG === '1') console.log(`[backup] 已排期，${debounceMs}ms 后自动备份`)
+    backupTimer = setTimeout(() => {
+      backupTimer = null
+      backupPendingAt = null
+      if (env.BACKUP_DEBUG === '1') console.log('[backup] 触发自动备份')
+      runBackup('push')
+    }, debounceMs)
+  }
+
+  function backupStatus() {
+    const f = path.join(root, '.backup', 'repo', 'manifest.json')
+    const repo = env.BACKUP_REPO || 'https://github.com/ruina3s/github-stars-manager-per.git'
+    const base = {
+      enabled: autoBackup, repo, backed_up_at: null as string | null, repo_count: 0, machine: '',
+      pending_at: backupPendingAt ? new Date(backupPendingAt).toISOString() : null,
+    }
+    try {
+      if (!fs.existsSync(f)) return base
+      const m = JSON.parse(fs.readFileSync(f, 'utf8'))
+      return { ...base, backed_up_at: m.backed_up_at || null, repo_count: m.repo_count || 0, machine: m.machine || '' }
+    } catch { return base }
+  }
+
   // 服务端内存缓存：文件没变就不重复读盘/解析；PUT 后主动更新
   const cache = new Map<string, { mtimeMs: number; text: string }>()
   function readCached(file: string): string | null {
@@ -81,8 +138,68 @@ function localApi(env: Record<string, string>): Plugin {
           console.log(`[local-data-api] 已离线回填 ${fixed} 条图片路径`)
         }
       } catch { /* 数据文件不存在或格式异常时交给后续接口处理 */ }
+      const readBody = (r: any): Promise<string> => new Promise((resolve) => {
+        let b = ''
+        r.on('data', (c: Buffer) => { b += c })
+        r.on('end', () => resolve(b))
+      })
+
       server.middlewares.use(async (req, res, next) => {
         const url = (req.url || '').split('?')[0]
+
+        if (url === '/api/backup' && req.method === 'GET') {
+          sendJson(res, 200, backupStatus())
+          return
+        }
+
+        if (url === '/api/backup' && req.method === 'POST') {
+          let action: 'push' | 'pull' = 'push'
+          try { action = JSON.parse(await readBody(req)).action === 'pull' ? 'pull' : 'push' } catch { /* 默认 push */ }
+          if (backupTimer) { clearTimeout(backupTimer); backupTimer = null }
+          backupPendingAt = null
+          runBackup(action, (r) => {
+            if (r.ok) sendJson(res, 200, { ok: true, output: r.output || '', queued: !!r.queued, status: backupStatus() })
+            else sendJson(res, 500, { ok: false, error: r.error || '备份失败' })
+          })
+          return
+        }
+
+        // 从「导出 JSON」恢复：写 data/repos.json 并重建私有备注映射
+        if (url === '/api/import' && req.method === 'POST') {
+          try {
+            const parsed = JSON.parse(await readBody(req))
+            if (!Array.isArray(parsed?.repos)) throw new Error('文件里没有 repos 数组，不是本项目的导出格式')
+            const file = files['/api/data']
+            fs.mkdirSync(path.dirname(file), { recursive: true })
+            if (fs.existsSync(file)) fs.copyFileSync(file, `${file}.bak`)
+            const payload = {
+              version: parsed.version ?? 1,
+              meta: {
+                github_user: parsed.meta?.github_user || '',
+                last_sync: parsed.meta?.last_sync || '',
+                total: parsed.repos.length,
+              },
+              repos: parsed.repos,
+            }
+            fs.writeFileSync(file, `${JSON.stringify(payload, null, 2)}\n`, 'utf8')
+            const pm: Record<string, unknown> = {}
+            for (const r of parsed.repos) {
+              pm[r.id] = {
+                description_custom: r.description_custom || '',
+                tags: r.tags || [],
+                image_override: r.image_override || '',
+              }
+            }
+            fs.writeFileSync(files['/api/private'], `${JSON.stringify(pm, null, 2)}\n`, 'utf8')
+            cache.delete(file)
+            cache.delete(files['/api/private'])
+            scheduleBackup()
+            sendJson(res, 200, { ok: true, count: parsed.repos.length })
+          } catch (e) {
+            sendJson(res, 400, { error: String(e) })
+          }
+          return
+        }
 
         if (url === '/api/version' && req.method === 'GET') {
           sendJson(res, 200, { version: version() })
@@ -178,6 +295,7 @@ function localApi(env: Record<string, string>): Plugin {
               if (fs.existsSync(file)) fs.copyFileSync(file, `${file}.bak`)
               fs.writeFileSync(file, text, 'utf8')
               cache.set(file, { mtimeMs: fs.statSync(file).mtimeMs, text })
+              scheduleBackup()
               sendJson(res, 200, { ok: true, version: version() })
             } catch (e) {
               sendJson(res, 400, { error: String(e) })

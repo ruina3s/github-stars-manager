@@ -1,9 +1,39 @@
 {
   "version": 1,
   "categories": [
-    { "id": "personal", "name": "个人使用的软件程序或项目", "order": 1, "color": "#2f6fdb", "subs": [] },
-    { "id": "reference", "name": "学习参考用的项目", "order": 2, "color": "#2e8b6b", "subs": [] },
-    { "id": "ai-learning", "name": "AI 学习相关的", "order": 3, "color": "#8a63c9", "subs": [] },
-    { "id": "fun", "name": "纯娱乐项目", "order": 4, "color": "#c8792e", "subs": [] }
+    {
+      "id": "personal",
+      "name": "个人使用的软件程序或项目",
+      "order": 1,
+      "color": "#2f6fdb",
+      "subs": []
+    },
+    {
+      "id": "reference",
+      "name": "学习参考用的项目",
+      "order": 2,
+      "color": "#2e8b6b",
+      "subs": []
+    },
+    {
+      "id": "ai-learning",
+      "name": "AI 学习相关的",
+      "order": 3,
+      "color": "#8a63c9",
+      "subs": []
+    },
+    {
+      "id": "fun",
+      "name": "纯娱乐",
+      "order": 4,
+      "color": "#c8792e",
+      "subs": [
+        {
+          "id": "sub-mycihnlp-5g1x",
+          "name": "测试",
+          "order": 1
+        }
+      ]
+    }
   ]
 }

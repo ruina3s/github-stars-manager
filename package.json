@@ -10,7 +10,10 @@
     "preview": "vite preview",
     "sync": "node scripts/sync-stars.mjs",
     "cache-images": "node scripts/cache-images.mjs",
-    "build-public": "node scripts/build-public.mjs"
+    "build-public": "node scripts/build-public.mjs",
+    "backup-push": "node scripts/backup.mjs push",
+    "backup-pull": "node scripts/backup.mjs pull",
+    "backup-status": "node scripts/backup.mjs status"
   },
   "dependencies": {
     "react": "^18.3.1",

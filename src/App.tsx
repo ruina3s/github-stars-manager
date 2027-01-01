@@ -31,6 +31,57 @@ export default function App() {
   const [theme, setTheme] = useState<'light' | 'dark'>(() =>
     document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light')
   const lastIndex = useRef<number | null>(null)
+  const importRef = useRef<HTMLInputElement>(null)
+  const [backupInfo, setBackupInfo] = useState<{
+    enabled: boolean; repo: string; backed_up_at: string | null; repo_count: number; machine: string
+  } | null>(null)
+  const [backupBusy, setBackupBusy] = useState(false)
+
+  const loadBackup = async () => {
+    try {
+      const r = await fetch('/api/backup')
+      if (r.ok) setBackupInfo(await r.json())
+    } catch { /* 静态 Pages 模式没有本地服务 */ }
+  }
+
+  useEffect(() => { if (view === 'settings' && !readonly) void loadBackup() }, [view, readonly])
+
+  const backupAction = async (action: 'push' | 'pull') => {
+    setBackupBusy(true)
+    try {
+      const r = await fetch('/api/backup', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action }),
+      })
+      const out = await r.json()
+      if (!r.ok) throw new Error(out.error || '备份失败')
+      await loadBackup()
+      if (action === 'pull') {
+        await reload(true)
+        notify('已从私有备份恢复，数据已刷新')
+      } else {
+        notify(out.queued ? '备份任务已在队列中' : '已备份到私有仓库')
+      }
+    } catch (e) {
+      notify(e instanceof Error ? e.message : '备份失败')
+    } finally { setBackupBusy(false) }
+  }
+
+  const importBackup = async (f: File) => {
+    try {
+      const text = await f.text()
+      const r = await fetch('/api/import', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: text,
+      })
+      const out = await r.json()
+      if (!r.ok) throw new Error(out.error || '导入失败')
+      localStorage.removeItem('gsm-cache-v1')
+      notify(`已导入 ${out.count} 条，正在刷新…`)
+      window.setTimeout(() => location.reload(), 600)
+    } catch (e) {
+      notify(e instanceof Error ? e.message : '导入失败')
+    }
+  }
 
   const toggleTheme = () => {
     const next = theme === 'dark' ? 'light' : 'dark'
@@ -315,11 +366,33 @@ export default function App() {
                 </div>
               </div>
               <div className="panel">
+                <div className="section-title">跨设备备份</div>
+                <div className="kv">
+                  <span className="chip">私有库：{backupInfo?.repo || '—'}</span>
+                  <span className="chip">上次备份：{backupInfo?.backed_up_at ? fmtDate(backupInfo.backed_up_at) : '—'}</span>
+                  <span className="chip">自动备份：{backupInfo?.enabled === false ? '关' : '开'}</span>
+                  {backupInfo?.repo_count ? <span className="chip">备份 {backupInfo.repo_count} 条</span> : null}
+                </div>
+                <div className="kv" style={{ marginTop: 10 }}>
+                  <button className="btn btn-primary" disabled={backupBusy || readonly} onClick={() => void backupAction('push')}>立即备份</button>
+                  <button className="btn" disabled={backupBusy || readonly} onClick={() => void backupAction('pull')}>从备份恢复</button>
+                  <button className="btn" onClick={exportJson}>导出 JSON</button>
+                  <button className="btn" disabled={readonly} onClick={() => importRef.current?.click()}>导入 JSON</button>
+                  <input ref={importRef} type="file" accept=".json,application/json" hidden
+                    onChange={(e) => { const f = e.target.files?.[0]; if (f) void importBackup(f); e.target.value = '' }} />
+                </div>
+                <div className="hint" style={{ marginTop: 10 }}>
+                  本地数据（分类、手写备注、AI 描述、标签、手动贴图）在改动落盘后自动推送到上面的私有仓库，不阻塞界面；换电脑 clone 公开库后点「从备份恢复」即可全部拿回。<br />
+                  手写备注可以公开，已随 docs 脱敏快照一起发布，所以纯 clone 也能看到备注；标签与手动贴图只在私有库里。
+                </div>
+              </div>
+              <div className="panel">
                 <div className="section-title">常用命令</div>
                 <div className="hint">
                   npm run dev — 启动本地可编辑界面<br />
                   npm run sync — 同步 GitHub 星标（公开端点，无需 PAT）<br />
                   npm run cache-images — 缓存项目缩略图<br />
+                  npm run backup-push / backup-pull — 手动推送 / 恢复私有库备份<br />
                   npm run build &amp;&amp; npm run build-public — 生成 docs/ 供 Pages 发布
                 </div>
               </div>

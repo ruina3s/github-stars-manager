@@ -1,7 +1,7 @@
-# GitHub 收藏项目分类管理 —— 项目计划书 v0.9
+# GitHub 收藏项目分类管理 —— 项目计划书 v1.0
 
 
-> 状态：**待你确认后开工**。本文档只做方案分析与设计，不写实现代码。  
+> 状态：**已上线并持续迭代**；本文档是方案分析与设计基线，实现代码在 `src/` 与 `scripts/`。  
 > 约定：下文用「**该项目**」指代要做的这个东西。  
 > v0.2 变更：补充响应式布局约束（大屏居中留白）与视觉风格约束（简洁、非 AI 风、少量色彩），见第 4.1 / 4.2 节。  
 > v0.3 变更：第 8 节 6 项决策已确认；新增 2.7 节「公共 GitHub 仓库托管与数据分层的保密性设计」。  
@@ -10,7 +10,8 @@
 > v0.6 变更：修复详情抽屉被遮罩盖住的层级错误，新增两层缓存与乐观更新以消除按钮延迟；见 4.3 节，验收点增至 12 条。  
 > v0.7 变更：**已首次上传到公共仓库** `ruina3s/github-stars-manager`，提交 `64a6c45`；远程文件树核对无私有文件泄漏；第 8 节改为上线状态与剩余待办。  
 > v0.8 变更：修复 clone 后首次运行「同步失败: fetch failed」——Node 内置 CA 不认本机 MITM 根证书；同步脚本降级系统 curl，dev server 从脱敏快照引导本地数据；新增 4.4 节。  
-> v0.9 变更：修复卡片图退回首字母色块（`image` 字段被同步脚本写成空）；三处离线回填防护 + 缓存脚本下载降级 curl；见 4.4 节。
+> v0.9 变更：修复卡片图退回首字母色块（`image` 字段被同步脚本写成空）；三处离线回填防护 + 缓存脚本下载降级 curl；见 4.4 节。  
+> v1.0 变更：新增**私有仓库跨设备备份**（写盘后自动 push、一键 pull、导入/导出），用户确认**手写备注可以公开**并加入脱敏快照；新增 4.5 节，验收点增至 13 条，2.7 节数据分层与风险表同步更正。
 
 ---
 
@@ -29,7 +30,7 @@
 
 **界面硬约束（v0.5 更新）**：响应式布局，大屏内容居中、两侧留白；视觉直接照 **GitHub 官方 Primer 风格**，并提供顶栏浅色/深色切换按钮，**依然禁止 AI 风**。这两条是验收项不是建议，细则见第 4.1 / 4.2 节。
 
-**托管（v0.3 确认）**：用你个人的 GitHub **公共仓库**托管与同步。公共仓库 = 谁都能看，所以必须做公开层/私有层数据分层，PAT 绝不入库，细则见第 2.7 节。
+**托管（v0.3 确认，v1.0 扩展）**：用你个人的 GitHub **公共仓库**托管与同步，另建**私有仓库** `ruina3s/github-stars-manager-per` 存全量本地数据的自动备份。公共仓库 = 谁都能看，所以必须做公开层/私有层数据分层，PAT 绝不入库，细则见第 2.7 节与 4.5 节。换电脑：clone 公开库 → `start.bat` → 点「从备份恢复」，分类、备注、标签、贴图全部回来。
 
 **备选方案**：WorkBuddy 云端工作台（原生表 + 云端数据）。落地更快、天然支持批量选择和图片列，但数据锁在平台里、不好版本化和迁移，不算一个「项目」。除非你要多设备访问，否则不选。
 
@@ -37,7 +38,7 @@
 
 ## 1. 需求拆解与验收标准
 
-**结论：把需求翻译成 12 个可验收功能点，避免做完发现「不好维护」。**
+**结论：把需求翻译成 13 个可验收功能点，避免做完发现「不好维护」。**
 
 1. 预置 4 大类：①个人使用的软件程序或项目（含使用 AI 的项目）②学习参考用的项目 ③AI 学习相关的 ④纯娱乐项目（含完全无用或有趣的）
 2. **每个大类下可自定义小类，小类独立增删改排序，不写死在代码里**
@@ -51,6 +52,7 @@
 10. **响应式布局**：≥1440px 内容区居中、两侧留白；768~1439px 侧栏可折叠；≤767px 单列、无横向溢出，分类树收进抽屉/顶部标签
 11. **视觉风格**：GitHub Primer 风格（深色顶栏、白/浅灰内容区、蓝色链接、绿色主按钮、1px 边框、6px 圆角、pill 标签），无渐变光晕、玻璃拟态、发光边框、装饰性 emoji 等 AI 风元素；**顶栏一键切换浅色/深色并记住选择**
 12. **响应速度与弹层**：首屏可直接用浏览器缓存渲染，版本一致时不拉全量数据；按钮操作乐观更新立即见效、后台落盘；详情抽屉必须可看清、可输入、可点击（遮罩不得压在内容之上）
+13. **跨设备备份**：本地数据改动落盘后自动推送到私有仓库（不阻塞界面）；新设备一键从私有库恢复；设置页提供状态、立即备份、恢复、导出/导入 JSON；手写备注随脱敏快照公开发布
 
 **验收方式**：清空分类 → 跑同步 → 打开首屏必须看到 Inbox 提示 → 30 秒内完成一个新项目的分类；选中 10 条批量改小类 → 分类树计数同步更新；重命名某小类 → 已归类项目不丢。
 
@@ -151,19 +153,19 @@ sync-stars.mjs
 
 ### 2.7 托管形态：公共 GitHub 仓库 + 数据分层（v0.3 新增）
 
-**结论：公共仓库可以托管和同步，但必须把「公开数据」和「私有字段」拆成两层；PAT 绝不入库（v0.4 起默认压根不用 PAT）；GitHub Pages 站点默认全网可访问，这点不能装作不知道。**
+**结论：公共仓库可以托管和同步，但必须把「公开数据」和「私有字段」拆成两层；PAT 绝不入库（v0.4 起默认压根不用 PAT）；GitHub Pages 站点默认全网可访问，这点不能装作不知道。v1.0：用户确认手写备注可以公开，已把它移到公开层，私有层缩到 `tags` / `image_override` / 手动贴图，并用私有仓库做全量备份。**
 
 先说清楚代价：GitHub Free 的 Pages 只支持**公共仓库**，私有仓库要 Pro / Team / Enterprise Cloud；而且官方明确警告「GitHub Pages 站点在互联网上公开可访问，即使站点仓库是私有的」，只有组织使用 Enterprise Cloud 才能私密发布。所以你选「个人公共仓库托管 + Pages」= 任何人都看得到这个分类页。
 信息源：<https://docs.github.com/en/enterprise-cloud@latest/pages/getting-started-with-github-pages/creating-a-github-pages-site> 、<https://docs.github.com/zh/enterprise-cloud@latest/pages/getting-started-with-github-pages/about-privately-published-github-pages-sites>
 
-但**star 列表本来就是公开的**——任何人打开 `github.com/USERNAME?tab=stars` 就能看到，所以仓库名、原描述、语言、star 数这些字段放进公共仓库没有新增泄露。真正的隐私增量只有三样：**你写的中文备注、你手动贴的截图、以及把兴趣聚合起来的分类体系 + AI 描述**。分层就是冲着这三样去的。
+但**star 列表本来就是公开的**——任何人打开 `github.com/USERNAME?tab=stars` 就能看到，所以仓库名、原描述、语言、star 数这些字段放进公共仓库没有新增泄露。原本认定的隐私增量是三样：中文备注、手动贴的截图、以及兴趣画像（分类体系 + AI 描述）。**v1.0 用户明确「手写备注可以公开」**，所以备注改列公开层；剩下真正要藏的只有 `tags` 与手动贴图，兴趣画像则按用户选择一并公开。
 信息源：<https://docs.github.com/en/get-started/exploring-projects-on-github/saving-repositories-with-stars>
 
 | 数据 | 归属 | 处理 |
 | --- | --- | --- |
 | `id` / `full_name` / `html_url` / `description_github` / `topics` / `language` / `stargazers_count` / `starred_at` | 公开层 | 可入公共仓库 |
-| `categories.json`、`description_ai`、OG 卡缩略图、分类结果 | 公开层 | 可入，但等于公开你的兴趣画像，你自己接受即可 |
-| `description_custom`、`tags`、`image_override` 及手动贴图文件 | **私有层** | 放 `data/private.local.json`，**gitignore，不 commit** |
+| `categories.json`、`description_ai`、`description_custom`（v1.0 用户确认可公开）、OG 卡缩略图、分类结果 | 公开层 | 可入，但等于公开你的兴趣画像与手写备注，你自己接受即可 |
+| `tags`、`image_override` 及手动贴图文件 | **私有层** | 放 `data/private.local.json`，**gitignore，不 commit**；另由 4.5 节的私有仓库备份 |
 | `.env.local` 里的 PAT | **绝不入库** | 只写本地；公共仓库一旦 push 过即视为已泄露 |
 
 落地方式：
@@ -171,7 +173,7 @@ sync-stars.mjs
 - 页面启动时读脱敏快照；本地跑 `npm run dev` 时额外合并 `data/private.local.json`，私有的层永远不会出现在 Pages 上
 - `.gitignore` 必须包含：`.env.local`、`data/private.local.json`、`data/repos.json.bak`、`assets/thumbs/private/*`；提交前跑一次检查脚本
 - 在仓库设置里开启 **Secret scanning + Push protection**（公共仓库免费），作为 PAT 误提交的第二道闸
-- 私有备注要跨设备同步，只有两条路：另建**私有仓库**单独放 `private.local.json`，或加密后再入公共仓库。后者要管密钥分发，不划算——**默认私有备注只在本机**
+- v1.0 起跨设备同步走**私有仓库全量备份**（见 4.5 节）：`repos.json` / `categories.json` / `private.local.json` 提交到 `ruina3s/github-stars-manager-per`，不加密、不依赖密钥分发；公共仓库只留脱敏快照
 
 PAT 的硬规则：官方文档写明，若敏感数据是 token 一类凭据，**第一步是先撤销/轮换**，之后通常没必要重写历史；且重写历史有「旧 clone 一 pull/push 就污染回来」「fork 里的 commit 仍可访问」等副作用。所以别指望"删掉文件就没事"。
 信息源：<https://docs.github.com/zh/enterprise-server@3.23/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository>
@@ -345,6 +347,33 @@ PAT 的硬规则：官方文档写明，若敏感数据是 token 一类凭据，
 实测：去掉代理与 CA bundle 的干净环境下跑脚本，4 页各降级到 curl、拉到 315 条；临时移走 `data/repos.json` 后新建 dev server，`/api/data` 直接返回 315 条；端到端 `POST /api/sync` 返回 `ok: true`。v0.9 追加实测：把 315 条 `image` 全清空后启动 dev server，自动回填 315/315；干净环境再跑同步与 `cache-images`，`image` 保持 315/315、缓存脚本显示「待缓存 0 张」；无头浏览器截图确认卡片恢复为 OG 卡。
 信息源：<https://nodejs.org/api/cli.html#node_extra_ca_certsfile> 、<https://curl.se/docs/sslcerts.html> 、<https://vite.dev/guide/assets.html#the-public-directory>
 
+### 4.5 跨设备备份与公开备注（v1.0 新增，必做）
+
+**结论：`data/repos.json` 不进公共仓库，但会自动进私有仓库；手写备注改为公开字段。换电脑的正常路径是「clone 公开库 → start.bat → 从备份恢复」，不需要手动搬文件。**
+
+用户决策（v1.0）：选私有库备份方案，仓库 `ruina3s/github-stars-manager-per`；手写备注 `description_custom` 可以公开，也要自动同步。
+
+数据分层最终形态：
+
+| 位置 | 内容 | 跨设备方式 |
+| --- | --- | --- |
+| 公共仓库 `data/categories.json` | 分类体系 | clone 自带 |
+| 公共仓库 `docs/data/repos.json` | 脱敏快照：分类结果、AI 描述、**手写备注**、OG 图 | clone 自带；clone 后首次启动由它引导本地数据 |
+| 私有仓库 `repos.json` / `categories.json` / `private.local.json` / `manifest.json` | **全量本地数据**（含 `tags`、`image_override`） | `backup pull` 一键恢复 |
+| `.env.local`、PAT | 绝不入库 | — |
+
+实现：
+- `scripts/backup.mjs` 支持 `push` / `pull` / `status`。在 `.backup/repo`（gitignore）维护私有库克隆；push 先 `git pull --ff-only` 再复制三份数据 + 写 `manifest.json`（备份时间、机器名、条数），有变更才 commit / push；pull 先 `git pull --ff-only`，把远程文件覆盖到 `data/`，旧文件另存 `repos.json.bak`
+- **自动同步**：`vite.config.ts` 在 `/api/data`、`/api/private`、`/api/categories` 的 PUT 以及 `/api/import` 成功后调用 `scheduleBackup()`，debounce 20 秒合并连续改动，用 `execFile` 后台跑脚本，不阻塞响应，界面照旧乐观更新；`BACKUP_AUTO=0` 可关，`BACKUP_DEBOUNCE_MS` / `BACKUP_REPO` 可配，均在 `.env.local`
+- **手动通道**：`/api/backup` GET 返回状态（含 `pending_at` 待备份时间），POST `{action:'push'|'pull'}` 立即执行；`/api/import` 接收「导出 JSON」，写 `data/repos.json` 并从 repos 重建 `private.local.json`
+- **设置页「跨设备备份」面板**：私有库地址、上次备份时间、自动备份开关状态；「立即备份」「从备份恢复」「导出 JSON」「导入 JSON」四个按钮。导入成功后清 `localStorage['gsm-cache-v1']` 并刷新，避免旧缓存盖住新数据
+- `npm run backup-push` / `backup-pull` / `backup-status` 三个命令；凭据沿用 git 凭据管理器（GCM），**token 不写进任何项目文件**
+- `build-public.mjs` 白名单加入 `description_custom` 且不再强制清空；`tags` / `image_override` / 私有贴图路径仍剥离
+
+实测：首次 push 把 315 条全量数据提交到私有库 `main`；写盘后 debounce 触发自动 push（私有库提交数 +1，测试备注同步可见）；`POST /api/backup {pull}` 恢复后与原始数据逐字段一致；`POST /api/import` 返回 `{ok:true,count:315}` 且 315 张图片字段完好；临时备注经 `build-public` 出现在 `docs/data/repos.json`，同轮检查 `tags` / `image_override` 仍为 0 条非空；无头浏览器点开设置页确认备份面板与四个按钮可看清可操作。测试数据均已还原。
+
+信息源：<https://docs.github.com/zh/repositories/creating-and-managing-repositories/creating-a-private-repository> 、<https://docs.github.com/zh/get-started/getting-started-with-git/ignoring-files> 、<https://docs.github.com/zh/enterprise-server@3.10/get-started/getting-started-with-git/caching-your-github-credentials-in-git>
+
 ---
 
 ## 5. 目录结构（预计）
@@ -354,16 +383,17 @@ github-stars-manager/
 ├─ PLAN.md                      # 本计划书
 ├─ start.bat                    # Windows 一键启动：装依赖 → 起 dev 服务 → 开浏览器
 ├─ package.json                 # vite + react + ts
-├─ .env.local                   # GITHUB_TOKEN（gitignore）
+├─ .env.local.example           # LLM Key、BACKUP_REPO / BACKUP_AUTO 等模板；实际 .env.local 被 gitignore
 ├─ scripts/
 │  ├─ sync-stars.mjs            # 拉 star、差集入 Inbox、刷元数据、缓图
-│  ├─ gen-descriptions.mjs      # 批量生成/导出描述素材（或由我离线写 JSON）
-│  ├─ migrate-categories.mjs    # 小类合并/重命名批量迁移
-│  └─ build-public.mjs          # 剥离私有字段，产出 docs/data/repos.json 脱敏快照
+│  ├─ cache-images.mjs          # 增量缓存缩略图
+│  ├─ build-public.mjs          # 剥离私有字段，产出 docs/data/repos.json 脱敏快照
+│  └─ backup.mjs                # v1.0：私有库全量备份 push / pull / status
+├─ .backup/repo/                # v1.0：私有库工作克隆，gitignore
 ├─ data/
-│  ├─ categories.json
+│  ├─ categories.json           # 入库（分类体系）
 │  ├─ repos.json                # 完整数据，gitignore，不提交
-│  └─ private.local.json        # 手写备注/标签/贴图覆盖，gitignore
+│  └─ private.local.json        # 标签/贴图覆盖，gitignore
 ├─ docs/                        # GitHub Pages 发布源：构建产物 + 脱敏数据
 ├─ assets/thumbs/               # 本地缩略图（私有贴图子目录 gitignore）
 └─ src/
@@ -404,7 +434,8 @@ github-stars-manager/
 | 同步覆盖手写内容                              | 白名单式字段刷新，分类/描述/图片覆盖字段永不自动改                                                                                                                                                                                                                         |
 | AI 描述不准/乱写                            | 独立字段 + 「采用」确认，不覆盖手写；批量生成后你抽检                                                                                                                                                                                                                       |
 | 数据全在一个 JSON，写坏就完                      | 每次写前备份 + 提供导出 CSV/JSON + 前端 undo 栈                                                                                                                                                                                                                 |
-| **公共仓库泄露 PAT / 手写备注 / 手动截图**            | 按 2.7 节做公开层/私有层分离；`.env.local`、`private.local.json`、`*.bak`、私有贴图全部 gitignore；`build-public.mjs` 只产出脱敏快照；开启 Secret scanning + Push protection                                                                                                                     |
+| **公共仓库泄露 PAT / 标签 / 手动截图**             | 按 2.7 节做公开层/私有层分离；`.env.local`、`.backup/`、`private.local.json`、`*.bak`、私有贴图全部 gitignore；`build-public.mjs` 只产出脱敏快照（`tags` / `image_override` 强制清空、私有贴图路径清空）；开启 Secret scanning + Push protection。**v1.0 用户确认手写备注可公开**，已加入白名单随快照发布 |
+| **私有库备份落后或覆盖新设备本地改动**           | 自动 push 用 debounce 合并写盘、失败只打日志不阻塞界面；pull 采用 `--ff-only` 且先把本地 `repos.json` 另存 `.bak`；设置页显示上次备份时间与 `pending_at`，可手动「立即备份」；`manifest.json` 带机器名与时间便于判断新旧 |
 | **PAT 一旦 push 到公共仓库**                    | 视为已泄露，**第一步立即撤销/轮换**，不要靠删文件或重写历史补救；官方文档明确重写历史有旧 clone 回填、fork 残留等副作用                                                                                                                                                                                          |
 | **Pages 站点误以为私有**                        | GitHub Free 的 Pages 只能来自公共仓库，且站点默认全网可访问；私有发布需要组织用 Enterprise Cloud。私有字段绝不进 Pages 发布目录                                                                                                                                                                       |
 
@@ -434,13 +465,14 @@ github-stars-manager/
 | 认证 | 全局 `http.sslverify=false` 触发 GCM 的 TLS 警告；桌面弹出 "Connect to GitHub" 完成 OAuth，凭据进 Windows 凭据管理器。已在项目内 `git config --local http.sslVerify true` 覆盖并实测 `git ls-remote` 正常 |
 | 保密核对 | 远程文件树 671 条目，`truncated: false`；`.env.local`、`data/private.local.json`、`data/repos.json`、`*.bak` 均不存在；`docs/data/repos.json` 为脱敏快照，`docs/.nojekyll` 存在 |
 | Pages | `GET /repos/.../pages` 返回 **404（未启用）**，需手动开启 |
+| v1.0 备份 | 私有库 `ruina3s/github-stars-manager-per` 已建（公开 API 返回 404 证实为私有），首次备份 315 条全量数据；本地写盘自动 push 已实测生效 |
 
 **剩余待办**
 1. **开 Pages**：仓库 Settings → Pages → Deploy from a branch → `main` / `docs` → Save，地址 `https://ruina3s.github.io/github-stars-manager/`。Pages 是静态只读快照，编辑与批量改分类仍在本地 `npm run dev`
 2. 建议开启仓库 **Secret scanning + Push protection**（见 2.7 节）
 3. 应用内 AI 描述通道确认：默认「本地脚本 + 自己的 Key」，要换就现在说
 
-**日常发布流程**：本地改完分类/描述 → `npm run build && npm run build-public` → `git add docs && git commit && git push` → Pages 自动更新。
+**日常发布流程**：本地改完分类/描述 → `npm run build && npm run build-public` → `git add docs data/categories.json && git commit && git push` → Pages 自动更新。`data/categories.json` 是本地应用读的分类体系文件，必须一起提交，否则新设备 clone 后分类体系是旧的（v1.0 更正了早期只 `git add docs` 的写法）。本地全量数据另有 4.5 节的自动备份，不需要手动发布。
 
 ---
 
@@ -466,4 +498,6 @@ github-stars-manager/
 - Node CLI 的 `NODE_EXTRA_CA_CERTS`（用额外证书扩展内置 CA）：<https://nodejs.org/api/cli.html#node_extra_ca_certsfile>
 - curl TLS 证书校验（Windows 走 Schannel 系统原生 CA store、默认校验、勿用 `-k`）：<https://curl.se/docs/sslcerts.html>
 - Vite `public` 目录（dev 时以根路径 `/` 提供、构建原样复制到 dist）：<https://vite.dev/guide/assets.html#the-public-directory>
+- 私有仓库的可见性与创建：<https://docs.github.com/zh/repositories/creating-and-managing-repositories/creating-a-private-repository>
+- `.gitignore` 忽略规则（被忽略的文件不会随 clone 下发）：<https://docs.github.com/zh/get-started/getting-started-with-git/ignoring-files>
 - WorkBuddy 本地文件操作与代码开发能力：<https://www.workbuddy.cn/docs/workbuddy/Overview>

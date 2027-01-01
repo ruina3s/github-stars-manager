@@ -1,6 +1,7 @@
 /**
  * 生成 docs/ 供 GitHub Pages 发布：构建产物 + 脱敏数据快照 + 公开缩略图。
- * 私有字段（description_custom / tags / image_override / 私有贴图）绝不进入 docs/。
+ * 私有字段（tags / image_override / 私有贴图）绝不进入 docs/。
+ * v1.0：用户确认手写备注 description_custom 可以公开，改为随快照发布以便跨设备自动同步。
  * 用法：npm run build && npm run build-public
  */
 import fs from 'node:fs'
@@ -14,7 +15,7 @@ const CATS_FILE = path.join(ROOT, 'data', 'categories.json')
 const THUMBS = path.join(ROOT, 'assets', 'thumbs')
 
 const PUBLIC_FIELDS = [
-  'id', 'full_name', 'html_url', 'description_github', 'description_ai',
+  'id', 'full_name', 'html_url', 'description_github', 'description_ai', 'description_custom',
   'category_id', 'subcategory_id', 'starred_at', 'language', 'topics',
   'stargazers_count', 'archived', 'status', 'image',
 ]
@@ -22,7 +23,6 @@ const PUBLIC_FIELDS = [
 function sanitize(repo) {
   const out = {}
   for (const k of PUBLIC_FIELDS) out[k] = repo[k] ?? null
-  out.description_custom = ''
   out.tags = []
   out.image_override = ''
   if (typeof out.image === 'string' && out.image.includes('/private/')) out.image = ''
